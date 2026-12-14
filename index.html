@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>내 집 내놔</title>
-<meta name="claude:search" content="서울 25개 구의 아파트 매매 실거래가를 단지·평형별로 모아 보여주는 매수 검토 대시보드. 지역·가격(1억 단위)·면적·연식으로 거르고 대표가·평당가·거래량·1년 변동·고점 대비로 정렬하며, 단지를 누르면 24개월 거래 차트와 자금 계획을 본다. 깔끔한 금융 앱 스타일의 카드 목록 화면.">
+<meta name="claude:search" content="서울 25개 구의 아파트 매매 실거래가를 단지·평형별로 모아 보여주는 매수 검토 대시보드. 지역·가격(1억 단위)·면적·연식·역까지 도보 시간으로 거르고 대표가·평당가·거래량·1년 변동·고점 대비·역 거리로 정렬하며, 단지를 누르면 24개월 거래 차트, 자금 계획, 주변 지하철역·초등학교·생활시설을 본다. 깔끔한 금융 앱 스타일의 카드 목록 화면.">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
 :root{color-scheme:light dark;
@@ -111,6 +111,7 @@ th:first-child,td:first-child{text-align:left}
 .kpi.warnk{background:var(--warn)}.kpi.warnk strong{color:var(--warnink)}
 .badge.nh{background:light-dark(#ffeef0,#3a1a1f);color:var(--up)}
 .lk{border:0;background:none;padding:6px 0;min-height:32px;color:var(--ink);font-weight:700;cursor:pointer;text-align:left;font-size:14px}.lk:hover{color:var(--blue)}.lk.rm{color:var(--mute);font-weight:600}
+.near .nr{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}.near .nr b{white-space:nowrap;font-weight:700}.near .nr b.acc{color:var(--blue)}
 .badge{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:var(--soft);color:var(--mute);margin-left:4px}
 footer{color:var(--mute);font-size:13px;margin-top:28px;line-height:1.7}
 footer h3{color:var(--sub);font-size:14px;margin:0 0 6px}
@@ -165,6 +166,10 @@ footer h3{color:var(--sub);font-size:14px;margin:0 0 6px}
       <label class="f">최근 1년 거래량 (적으면 시세가 흔들려요)</label>
       <div class="row" id="liq"></div>
     </div>
+    <div>
+      <label class="f">지하철역까지 도보 (추정)</label>
+      <div class="row" id="walkf"></div>
+    </div>
   </div>
 
   <details class="fund" id="fund">
@@ -205,6 +210,7 @@ footer h3{color:var(--sub);font-size:14px;margin:0 0 6px}
         <option value="b">준공 연도</option>
         <option value="t">전용면적</option>
         <option value="lastM">최근 거래일</option>
+        <option value="walk">역까지 도보</option>
       </select>
       <button class="dir" id="dir" aria-label="정렬 방향 바꾸기">↓</button>
     </div>
@@ -227,6 +233,7 @@ footer h3{color:var(--sub);font-size:14px;margin:0 0 6px}
     <div class="sb">
       <div class="tabs" id="d-tabs" role="tablist" aria-label="평형"></div>
       <div class="card"><div class="res" id="d-kpi" style="margin-top:0"></div></div>
+      <div class="card" id="d-near-card"><h2 style="font-size:18px">주변 정보</h2><div id="d-near"></div><p class="hint" style="margin-top:8px">도보 시간은 직선거리×1.3을 분당 80m로 나눈 추정치예요. 가까운 초등학교가 실제 배정 학교와 다를 수 있어요.</p></div>
       <div class="card" style="position:relative">
         <h2 style="font-size:18px">24개월 거래 흐름</h2>
         <svg class="chart" id="d-chart" role="img" aria-label="거래가 차트"></svg>
@@ -250,6 +257,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const 억=v=>{v=v/10000;return v>=10?(Math.round(v*10)/10).toFixed(1).replace(/\.0$/,'')+'억':(Math.round(v*100)/100).toString()+'억'};
 const won=v=>{const e=Math.floor(v/10000),m=Math.round(v%10000);return (e?e+'억':'')+(m?(e?' ':'')+m.toLocaleString()+'만':'')||'0'};
+const wmin=d=>Math.max(1,Math.round(d*1.3/80));
 const py=t=>Math.round(t*1.33/3.3058);
 const amt=v=>v<10000?Math.round(v).toLocaleString()+'만':억(v);
 const pct=v=>v==null?'—':(v>0?'+':'')+v.toFixed(1)+'%';
@@ -258,7 +266,7 @@ const store={get(k,d){try{const v=localStorage.getItem('apt2030:'+k);return v==n
 
 let D=null,ROWS=[],CX=[],REG={},baseYM=[2025,12];
 const SEOUL=[],GG=[];
-const st=Object.assign({regions:[],pmin:0,pmax:0,area:'all',age:'all',liq:'3',sort:'ref',dir:-1,show:20},store.get('st',{}));
+const st=Object.assign({regions:[],pmin:0,pmax:0,area:'all',age:'all',liq:'3',walk:'all',sort:'ref',dir:-1,show:20},store.get('st',{}));
 const fd=Object.assign({cash:3,inc:12000,rate:4.0,yrs:30,ltv:40,first:1},store.get('fd',{}));
 const fav=new Set(store.get('fav',[]));
 const LIQ=[['0','전체'],['3','3건 이상'],['10','10건 이상']];
@@ -311,13 +319,18 @@ async function load(){
   SEOUL.sort((a,b)=>a[1].localeCompare(b[1],'ko'));GG.sort((a,b)=>a[1].localeCompare(b[1],'ko'));
   CX=D.cx.map(([n,g,d,b])=>({n,g,d,b}));
   const ci=Object.fromEntries(D.cols.map((c,i)=>[c,i]));
-  ROWS=D.rows.map(r=>{const o={};for(const c in ci)o[c]=r[ci[c]];const c=CX[o.c];o.g=c.g;o.b=c.b;o.gap=o.hi24?(o.ref/o.hi24-1)*100:null;return o});
+  ROWS=D.rows.map(r=>{const o={};for(const c in ci)o[c]=r[ci[c]];const c=CX[o.c];o.g=c.g;o.b=c.b;o.gap=o.hi24?(o.ref/o.hi24-1)*100:null;const nb=(D.nb||{})[o.c];o.nb=nb||null;o.st=nb&&nb[0]&&nb[0].length?nb[0][0]:null;o.walk=o.st?wmin(o.st[1]):null;return o});
   $('load').hidden=true;
   $('period').textContent=`${D.meta.monthBase.replace('-','.')} ~ ${D.meta.end.replace('-','.')} 매매 실거래 ${ROWS.reduce((a,r)=>a+r.n12,0).toLocaleString()}건 · 서울 25개 구 · ${D.meta.fetched.slice(0,10)} 수집`;
   $('srcbody').innerHTML=`<p>출처: ${esc(D.meta.source)}. 최근 1년(${esc(D.meta.monthBase)}~${esc(D.meta.end)}) 거래로 통계를 내고, 차트와 고점 비교는 24개월(2024.12~)을 씁니다. 수집일 ${esc(D.meta.fetched.slice(0,10))}. 실거래는 계약 후 30일 안에 신고되므로 최근 1~2개월은 더 늘어날 수 있습니다.</p>
   <p>해제(취소)된 거래 ${(D.meta.excluded.cancel||0).toLocaleString()}건은 뺐고, 직거래는 시세와 다른 가족 간 거래가 섞여 통계에서 빼고 차트에만 빈 점으로 보입니다. 평형은 전용면적의 소수점을 버려 묶었고(예: 84.97㎡ → 84㎡), 평당가는 전용면적(3.3058㎡=1평) 기준입니다. 1년 변동률은 최근 6개월(2026.06~11)과 1년 전 같은 6개월(2025.06~11)의 거래가 중앙값 비교이며, 두 기간 모두 2건 이상일 때만 표시합니다. '신고가'는 최근 1년 안의 마지막 거래가 24개월 내 이전 모든 거래보다 높을 때 붙습니다. '약 N평형'은 전용면적×1.33으로 추정한 공급면적이며 단지마다 다를 수 있습니다.</p>
+  ${D.meta.nearby?`<p>주변 정보: ${esc(D.meta.nearby.source)}, ${esc(D.meta.nearby.fetched.slice(0,10))} 수집. 단지 위치는 지번 주소(없으면 단지명 검색)로 찾았고, 도보 시간은 ${esc(D.meta.nearby.walk)}입니다. 실제 걷는 길과 다를 수 있어요. 시설 개수는 카카오맵에 등록된 장소 기준입니다.</p>`:''}
   <p>아직 없는 정보: 전세가율(전월세 실거래 API), 용적률·세대수(건축물대장 API)는 지금 쓰는 API 키로 조회되지 않아 넣지 못했습니다.</p>`;
   st.regions=st.regions.filter(c=>REG[c]);
+  if(!D.nb){ // 주변 정보 데이터가 아직 없으면 관련 화면을 숨긴다
+    $('walkf').parentElement.hidden=true;$('sort').querySelector('option[value=walk]').remove();
+    st.walk='all';if(st.sort==='walk')st.sort='ref';
+  }
   initControls();render();renderHot();renderFav();
 }
 
@@ -338,9 +351,10 @@ function initControls(){
   chips('area',AREAS,()=>st.area,v=>{st.area=v;upd()});
   chips('age',AGES,()=>st.age,v=>{st.age=v;upd()});
   chips('liq',LIQ,()=>st.liq,v=>{st.liq=v;upd()});
+  chips('walkf',[['all','전체'],['5','5분 이내'],['10','10분 이내'],['15','15분 이내']],()=>st.walk,v=>{st.walk=v;upd()});
   chips('first',[['1','예'],['0','아니요']],()=>String(fd.first),v=>{fd.first=+v;fund()});
   chips('ltv',LTVS.map(([v,t])=>[String(v),t]),()=>String(fd.ltv),v=>{fd.ltv=+v;fund()});
-  $('sort').value=st.sort;$('sort').onchange=e=>{st.sort=e.target.value;st.dir=['b','lastM','n12','nh'].includes(e.target.value)?-1:st.dir;upd()};
+  $('sort').value=st.sort;$('sort').onchange=e=>{st.sort=e.target.value;st.dir=['b','lastM','n12','nh'].includes(e.target.value)?-1:e.target.value==='walk'?1:st.dir;upd()};
   $('dir').onclick=()=>{st.dir*=-1;upd()};
   $('more').onclick=()=>{st.show+=20;render(true)};
   // region dropdown
@@ -396,6 +410,7 @@ function filtered(){
     if(st.area==='m'&&(r.t<60||r.t>=85))return false;
     if(st.area==='l'&&r.t<85)return false;
     if(r.n12<+st.liq)return false;
+    if(st.walk!=='all'&&(r.walk==null||r.walk>+st.walk))return false;
     const age=NOWY-r.b;
     if(st.age!=='all'){const a=+st.age;if(a===30?age<=30:age>a)return false}
     return true;
@@ -409,7 +424,7 @@ function sorted(arr){
     return (x-y)*d||b.n12-a.n12;
   });
 }
-const SORTLBL={nh:['신고가 단지 먼저','신고가 아닌 단지 먼저'],ref:['대표가 높은 순','대표가 낮은 순'],ppy:['평당가 높은 순','평당가 낮은 순'],n12:['거래 많은 순','거래 적은 순'],yoy:['많이 오른 순','많이 내린 순'],gap:['최고가에 가까운 순','최고가보다 많이 내린 순'],b:['최근 준공 순','오래된 순'],t:['넓은 순','좁은 순'],lastM:['최근 거래 순','오래된 거래 순']};
+const SORTLBL={walk:['역에서 먼 순','역에서 가까운 순'],nh:['신고가 단지 먼저','신고가 아닌 단지 먼저'],ref:['대표가 높은 순','대표가 낮은 순'],ppy:['평당가 높은 순','평당가 낮은 순'],n12:['거래 많은 순','거래 적은 순'],yoy:['많이 오른 순','많이 내린 순'],gap:['최고가에 가까운 순','최고가보다 많이 내린 순'],b:['최근 준공 순','오래된 순'],t:['넓은 순','좁은 순'],lastM:['최근 거래 순','오래된 거래 순']};
 function render(keep){
   if(!D)return;
   const f=sorted(filtered());
@@ -425,7 +440,7 @@ function render(keep){
       <span class="n">${i+1}</span>
       <span><span class="nm">${esc(c.n)}</span>${thin}<br><span class="loc">${esc(REG[c.g])} ${esc(c.d)} · ${c.b}년 · 전용 ${r.t}㎡ · 약 ${py(r.t)}평형</span></span>
       <span><span class="pr">${억(r.ref)}</span><br><span class="ch ${cls(r.yoy)}">${r.yoy==null?'1년 비교 불가':'1년 '+pct(r.yoy)}</span></span>
-      <span class="ms"><span${on('ppy')}>전용평당 ${r.ppy.toLocaleString()}만</span><span${on('n12')}>거래 ${r.n12}건</span><span${on('gap')}>최고가 대비 ${pct(r.gap)}</span><span>1년 최고 ${억(r.max)} · 최저 ${억(r.min)}</span><span${on('lastM')}>최근 ${dstr(r.lastM,r.lastD)} ${억(r.last)}</span></span>
+      <span class="ms"><span${on('ppy')}>전용평당 ${r.ppy.toLocaleString()}만</span><span${on('n12')}>거래 ${r.n12}건</span><span${on('gap')}>최고가 대비 ${pct(r.gap)}</span><span>1년 최고 ${억(r.max)} · 최저 ${억(r.min)}</span><span${on('lastM')}>최근 ${dstr(r.lastM,r.lastD)} ${억(r.last)}</span>${r.st?`<span${on('walk')}>${esc(r.st[0])} 도보 ${r.walk}분</span>`:''}</span>
     </button></li>`}).join('');
   $('more').hidden=f.length<=st.show;
 }
@@ -435,7 +450,7 @@ function renderHot(){
   const rs=new Set(regionsSel());const seen=new Set();
   const h=ROWS.filter(r=>rs.has(r.g)&&r.t>=59&&r.t<=84&&r.b>=2008&&r.ref>=80000&&r.ref<=150000).sort((a,b)=>b.n12-a.n12).filter(r=>!seen.has(r.c)&&seen.add(r.c)).slice(0,10);
   $('hot-hint').textContent=`${regionLabel()} · 8억~15억 · 전용 59~84㎡ · 2008년 이후 준공 · 최근 1년 거래량 순. 연령별 매수 통계가 아닌 조건 기반 추정입니다.`;
-  $('hot').innerHTML=h.length?h.map((r,i)=>{const c=CX[r.c];return `<button class="hot" data-i="${ROWS.indexOf(r)}"><span class="rk">${i+1}위 · 거래 ${r.n12}건</span><b>${esc(c.n)}</b><span class="s">${esc(REG[c.g])} ${esc(c.d)} · ${c.b}년 · ${r.t}㎡(약 ${py(r.t)}평형)</span><div class="p">${억(r.ref)}</div><span class="s ${cls(r.yoy)}">${r.yoy==null?'1년 비교 불가':'1년 '+pct(r.yoy)}</span></button>`}).join(''):'<p class="hint">이 지역엔 조건에 맞는 단지가 없어요.</p>';
+  $('hot').innerHTML=h.length?h.map((r,i)=>{const c=CX[r.c];return `<button class="hot" data-i="${ROWS.indexOf(r)}"><span class="rk">${i+1}위 · 거래 ${r.n12}건</span><b>${esc(c.n)}</b><span class="s">${esc(REG[c.g])} ${esc(c.d)} · ${c.b}년 · ${r.t}㎡(약 ${py(r.t)}평형)</span>${r.st?`<span class="s" style="display:block">${esc(r.st[0])} 도보 ${r.walk}분</span>`:''}<div class="p">${억(r.ref)}</div><span class="s ${cls(r.yoy)}">${r.yoy==null?'1년 비교 불가':'1년 '+pct(r.yoy)}</span></button>`}).join(''):'<p class="hint">이 지역엔 조건에 맞는 단지가 없어요.</p>';
   $('hot').tabIndex=0;
 }
 $('hot').onclick=e=>{const b=e.target.closest('.hot');if(b)openD(ROWS[+b.dataset.i])};
@@ -476,6 +491,15 @@ $('sheet').addEventListener('keydown',e=>{if(e.key!=='Tab')return;const f=[...$(
 
 async function drawD(r){
   const c=CX[r.c];
+  const nb=r.nb;$('d-near-card').hidden=!nb;
+  if(nb){const [sub,sch,mart,hosp,conv,cafe,acad,pharm]=nb;
+    const line=(a,b,cl)=>`<div class="nr"><span>${a}</span><b${cl?` class="${cl}"`:''}>${b}</b></div>`;
+    $('d-near').innerHTML=`<div class="near">`+
+      (sub&&sub.length?sub.map((s,i)=>line(`${esc(s[0])}${s[2]?` <span class="hint">${esc(s[2])}</span>`:''}`,`도보 ${wmin(s[1])}분 · ${s[1].toLocaleString()}m`,i?'':'acc')).join(''):line('지하철역','2km 안에 없음'))+
+      (sch?line(`가까운 초등학교 · ${esc(sch[0])}`,`도보 ${wmin(sch[1])}분 · ${sch[1].toLocaleString()}m`):line('초등학교','2km 안에 없음'))+
+      `</div><div class="res">`+[['대형마트','1km',mart],['병원','500m',hosp],['약국','500m',pharm],['편의점','500m',conv],['카페','500m',cafe],['학원','500m',acad]]
+        .map(([a,rr,v])=>`<div class="kpi"><span>${a} · ${rr} 안</span><strong>${v==null?'—':v.toLocaleString()+'곳'}</strong></div>`).join('')+`</div>`;
+  }
   $('d-kpi').innerHTML=[
     ['대표가',억(r.ref),'blue'],['1년 변동',r.yoy==null?'<span class="flat" style="font-size:14px">거래 부족으로 계산 안 함</span>':`<span class="${cls(r.yoy)}">${pct(r.yoy)}</span>`],
     ['24개월 최고가',억(r.hi24)],['최고가 대비',`<span class="${cls(r.gap)}">${pct(r.gap)}</span>`],
